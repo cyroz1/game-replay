@@ -1,0 +1,9 @@
+[Unit]
+Description=Xbox Share button for Game Replay
+PartOf=graphical-session.target
+[Service]
+ExecStart=%h/.local/bin/game-replay-xbox
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=graphical-session.target

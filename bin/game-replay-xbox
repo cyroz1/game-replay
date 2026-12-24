@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+import selectors
+import struct
+import subprocess
+from pathlib import Path
+
+events = selectors.DefaultSelector()
+packet = struct.Struct("@llHHi")
+launcher = Path.home() / ".local/bin/game-replay"
+
+def connect():
+    for device in Path("/sys/class/input").glob("event*"):
+        node = Path("/dev/input") / device.name
+        if any(key.data == node for key in events.get_map().values()):
+            continue
+        try:
+            info = device / "device"
+            if (info / "id/vendor").read_text().strip() != "045e":
+                continue
+            if "xbox" not in (info / "name").read_text().lower():
+                continue
+            stream = node.open("rb", buffering=0)
+            events.register(stream, selectors.EVENT_READ, node)
+            print("Listening on", node, flush=True)
+        except OSError:
+            continue
+
+while True:
+    connect()
+    for key, _ in events.select(3):
+        try:
+            data = key.fileobj.read(packet.size * 32)
+        except OSError:
+            data = b""
+        if not data:
+            events.unregister(key.fileobj)
+            key.fileobj.close()
+            continue
+        for _, _, kind, code, value in packet.iter_unpack(data):
+            if kind == 1 and code == 167 and value == 1:
+                print("Share pressed", flush=True)
+                subprocess.run([launcher, "save"])
