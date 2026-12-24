@@ -1,5 +1,9 @@
 #!/usr/bin/python3
 import selectors
+import time
+import fcntl
+import shutil
+from concurrent.futures import ThreadPoolExecutor
 import struct
 import subprocess
 from pathlib import Path
@@ -7,6 +11,67 @@ from pathlib import Path
 events = selectors.DefaultSelector()
 packet = struct.Struct("@llHHi")
 launcher = Path.home() / ".local/bin/game-replay"
+
+worker = ThreadPoolExecutor(max_workers=1)
+buttons = {}
+sounds = {"screenshot": "completion-success", "save": "outcome-success",
+          "start": "device-added", "stop": "device-removed", "error": "dialog-error"}
+
+def recording():
+    return subprocess.call(["systemctl", "--user", "is-active", "--quiet", "game-record.service"]) == 0
+
+def perform(action):
+    print("Xbox Share:", action, flush=True)
+    config = Path.home() / ".config/game-replay-buffer"
+    folder = Path.home() / "Videos/Replays"
+    if action == "save" and config.exists():
+        folder = Path(config.read_text().splitlines()[1])
+    if action == "screenshot":
+        pictures = subprocess.check_output(["xdg-user-dir", "PICTURES"], text=True).strip()
+        folder = Path(pictures) / "Screenshots"
+    before = recording() if action == "record" else False
+    started = time.time_ns()
+    result = subprocess.run([launcher, action])
+    cue = "error"
+    if action == "record":
+        after = recording()
+        if after != before:
+            cue = "start" if after else "stop"
+    elif result.returncode == 0:
+        pattern = "Game_*.png" if action == "screenshot" else "Replay_*.mp4"
+        for _ in range(50):
+            if any(f.stat().st_mtime_ns >= started and f.stat().st_size for f in folder.glob(pattern)):
+                cue = action
+                break
+            time.sleep(.1)
+    player = shutil.which("paplay") or shutil.which("pw-play")
+    if player:
+        subprocess.run([player, f"/usr/share/sounds/ocean/stereo/{sounds[cue]}.oga"])
+
+class Button:
+    def __init__(self):
+        self.down = None
+        self.pending = None
+
+    def expire(self, now):
+        if self.pending is not None and now >= self.pending:
+            self.pending = None
+            worker.submit(perform, "screenshot")
+        if self.down is not None and now >= self.down + .6:
+            self.down = None
+            worker.submit(perform, "save")
+
+    def change(self, now, value):
+        self.expire(now)
+        if value == 1 and self.down is None:
+            if self.pending is not None:
+                self.pending = None
+                worker.submit(perform, "record")
+            else:
+                self.down = now
+        elif value == 0 and self.down is not None:
+            self.down = None
+            self.pending = now + .35
 
 def connect():
     for device in Path("/sys/class/input").glob("event*"):
@@ -20,6 +85,9 @@ def connect():
             if "xbox" not in (info / "name").read_text().lower():
                 continue
             stream = node.open("rb", buffering=0)
+            # EVIOCSCLOCKID keeps event timestamps aligned with the gesture timer.
+            fcntl.ioctl(stream, 0x400445a0, struct.pack("i", time.CLOCK_MONOTONIC))
+            buttons[node] = Button()
             events.register(stream, selectors.EVENT_READ, node)
             print("Listening on", node, flush=True)
         except OSError:
@@ -27,16 +95,18 @@ def connect():
 
 while True:
     connect()
-    for key, _ in events.select(3):
+    for key, _ in events.select(.02 if any(b.down or b.pending for b in buttons.values()) else 3):
         try:
             data = key.fileobj.read(packet.size * 32)
         except OSError:
             data = b""
         if not data:
+            buttons.pop(key.data)
             events.unregister(key.fileobj)
             key.fileobj.close()
             continue
-        for _, _, kind, code, value in packet.iter_unpack(data):
-            if kind == 1 and code == 167 and value == 1:
-                print("Share pressed", flush=True)
-                subprocess.run([launcher, "save"])
+        for sec, usec, kind, code, value in packet.iter_unpack(data):
+            if kind == 1 and code == 167 and value in (0, 1):
+                buttons[key.data].change(sec + usec / 1000000, value)
+    for button in buttons.values():
+        button.expire(time.monotonic())
