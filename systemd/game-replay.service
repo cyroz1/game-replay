@@ -1,0 +1,8 @@
+[Unit]
+Description=Game replay buffer
+PartOf=graphical-session.target
+[Service]
+Environment=CODEC=av1 QUALITY=high TUNE=performance FPS=60
+EnvironmentFile=-%h/.config/game-replay.conf
+ExecStop=%h/.local/bin/game-replay-stop
+ExecStart=%h/.local/bin/game-replay-run

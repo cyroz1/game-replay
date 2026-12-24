@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Game Replay
+Icon=media-record
+Exec=@HOME@/.local/bin/game-replay
+Actions=Save;
+[Desktop Action Save]
+Name=Save Replay
+Exec=@HOME@/.local/bin/game-replay save
+X-KDE-Shortcuts=Alt+\\
+

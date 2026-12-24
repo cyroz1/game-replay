@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+from pathlib import Path
+import subprocess
+from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import QTimer
+
+app = QApplication([])
+app.setApplicationName("Game Replay")
+app.setQuitOnLastWindowClosed(False)
+home = Path.home()
+launcher = home / ".local/bin/game-replay"
+tray = QSystemTrayIcon()
+menu = QMenu()
+
+def launch(*args):
+    subprocess.Popen(args)
+
+def action(label, *args):
+    item = menu.addAction(label)
+    item.triggered.connect(lambda: launch(*args))
+    return item
+
+status = menu.addAction("Game Replay")
+status.setEnabled(False)
+record = action("Start recording (Alt+])", launcher, "record")
+save = action("Save replay (Alt+\\)", launcher, "save")
+action("Screenshot (Alt+[)", launcher, "screenshot")
+action("Open clips", launcher, "open")
+action("Buffer length and save location…", launcher, "buffer")
+action("Encoder settings…", launcher, "settings")
+menu.addSeparator()
+start = action("Start buffer", "systemctl", "--user", "start", "game-replay.service")
+stop = action("Stop buffer", "systemctl", "--user", "stop", "game-replay.service")
+menu.addAction("Hide tray icon").triggered.connect(app.quit)
+
+def update():
+    active = subprocess.call(["systemctl", "--user", "is-active", "--quiet", "game-replay.service"]) == 0
+    recording = subprocess.call(["systemctl", "--user", "is-active", "--quiet", "game-record.service"]) == 0
+    record.setText("Stop recording (Alt+])" if recording else "Start recording (Alt+])")
+    config = home / ".config/game-replay-buffer"
+    length = config.read_text().splitlines()[0] if config.exists() else "60"
+    label = "Game Replay · " + (f"Running · {length} s" if active else "Stopped")
+    if recording:
+        label += " · Recording"
+    if label != tray.toolTip():
+        status.setText(label)
+        tray.setToolTip(label)
+        tray.setIcon(QIcon.fromTheme("media-record" if active or recording else "media-playback-stop"))
+        save.setEnabled(active)
+        start.setEnabled(not active)
+        stop.setEnabled(active)
+
+tray.setContextMenu(menu)
+tray.activated.connect(lambda reason: launch(launcher) if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
+timer = QTimer()
+timer.timeout.connect(update)
+timer.start(3000)
+update()
+tray.show()
+app.exec()

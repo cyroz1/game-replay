@@ -1,0 +1,9 @@
+[Unit]
+Description=Game Replay tray
+PartOf=graphical-session.target
+Wants=game-replay.service
+After=game-replay.service
+[Service]
+ExecStart=%h/.local/bin/game-replay-tray
+[Install]
+WantedBy=graphical-session.target

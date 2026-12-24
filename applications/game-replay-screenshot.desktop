@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Take screenshot
+NoDisplay=true
+Exec=@HOME@/.local/bin/game-replay screenshot
+X-KDE-Shortcuts=Alt+[

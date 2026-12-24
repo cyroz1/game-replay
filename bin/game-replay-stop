@@ -1,0 +1,13 @@
+#!/bin/bash
+pattern='^gpu-screen-recorder -w [^ ]+ .* -r [0-9]+ -replay-storage ram -c mp4 -o /'
+if [[ $1 == record ]]; then
+    file=$(cat "$XDG_RUNTIME_DIR/game-record-path") || exit 1
+    escaped=$(printf '%s' "$file" | sed 's/[][\.^$*+?(){}|]/\\&/g')
+    pattern="^gpu-screen-recorder -w [^ ]+ .* -c mp4 -o ${escaped}$"
+fi
+pkill -INT -u "$UID" -f "$pattern" || exit 0
+for i in {1..50}; do
+    pgrep -u "$UID" -f "$pattern" >/dev/null || exit 0
+    sleep .1
+done
+exit 1

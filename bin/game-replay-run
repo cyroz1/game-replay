@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+LENGTH=60
+FOLDER="$HOME/Videos/Replays"
+if [[ -f $HOME/.config/game-replay-buffer ]]; then
+    { read -r LENGTH; IFS= read -r FOLDER; } < "$HOME/.config/game-replay-buffer"
+fi
+[[ -d $FOLDER && -w $FOLDER ]] || exit 1
+output=(-r "$LENGTH" -replay-storage ram -c mp4 -o "$FOLDER")
+if [[ ${1:-} == record ]]; then
+    file="$FOLDER/Recording_$(date +%Y-%m-%d_%H-%M-%S_%N).mp4"
+    printf '%s\n' "$file" > "$XDG_RUNTIME_DIR/game-record-path"
+    output=(-c mp4 -o "$file")
+fi
+exec /usr/bin/flatpak run --command=gpu-screen-recorder com.dec05eba.gpu_screen_recorder -w "${MONITOR:-DP-1}" -f ${FPS} -fm vfr -a default_output -k ${CODEC} -encoder gpu -tune ${TUNE} -q ${QUALITY} "${output[@]}"

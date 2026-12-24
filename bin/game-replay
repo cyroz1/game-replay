@@ -1,0 +1,89 @@
+#!/bin/bash
+unit=game-replay.service
+if [[ $1 == screenshot ]]; then
+    folder="$(xdg-user-dir PICTURES)/Screenshots"
+    mkdir -p "$folder" || exit 1
+    exec spectacle -b -n -m -o "$folder/Game_$(date +%Y-%m-%d_%H-%M-%S_%N).png"
+fi
+recording_label() {
+    if systemctl --user is-active --quiet game-record.service; then
+        echo 'Stop recording'
+    else
+        echo 'Start recording'
+    fi
+}
+if [[ $1 == record ]]; then
+    if [[ $(recording_label) == 'Stop recording' ]]; then
+        systemctl --user stop game-record.service && kdialog --title 'Recording stopped' --passivepopup "$(cat "$XDG_RUNTIME_DIR/game-record-path")"
+    else
+        systemctl --user start game-record.service
+        sleep 1
+        if systemctl --user is-active --quiet game-record.service; then
+            kdialog --title 'Recording started' --passivepopup 'Use Game Replay to stop recording.'
+        else
+            kdialog --error 'Recording failed to start. Check the save folder and encoder settings.'
+        fi
+    fi
+    exit
+fi
+if [[ $1 == open ]]; then xdg-open "$(sed -n 2p "$HOME/.config/game-replay-buffer" 2>/dev/null || echo "$HOME/Videos/Replays")"; exit; fi
+if [[ $1 == save ]]; then
+    pkill -USR1 -u "$UID" -f '^gpu-screen-recorder -w [^ ]+ .* -r [0-9]+ -replay-storage ram -c mp4 -o /' || notify-send 'Replay buffer is off' 'Open Game Replay to start it.'
+    exit
+fi
+config="$HOME/.config/game-replay.conf"
+settings() {
+    local codec quality tune fps
+    codec=$(kdialog --default "$CODEC" --menu 'Hardware codec' av1 AV1 hevc HEVC h264 H.264) || return
+    quality=$(kdialog --default "$QUALITY" --menu 'Video quality' medium Medium high High) || return
+    tune=$(kdialog --default "$TUNE" --menu 'Encoder tuning' performance Performance quality Quality) || return
+    fps=$(kdialog --default "$FPS" --menu 'Frame rate limit' 30 '30 fps' 60 '60 fps' 90 '90 fps' 120 '120 fps') || return
+    kdialog --yesno "Apply $codec · $quality · $tune · $fps fps? Applying clears the current buffer." || return
+    printf 'CODEC=%s\nQUALITY=%s\nTUNE=%s\nFPS=%s\n' "$codec" "$quality" "$tune" "$fps" > "$config.tmp.$$" && mv "$config.tmp.$$" "$config" || return
+    systemctl --user try-restart "$unit"
+}
+buffer_settings() {
+    local duration folder
+    duration=$(kdialog --title 'Game Replay' --inputbox 'Replay length in seconds (5–1200)' "$LENGTH") || return
+    if ! [[ $duration =~ ^[1-9][0-9]{0,3}$ ]] || (( duration < 5 || duration > 1200 )); then
+        kdialog --error 'Enter a whole number from 5 to 1200.'
+        return
+    fi
+    folder=$(kdialog --title 'Save location' --getexistingdirectory "$FOLDER") || return
+    if [[ ! -d $folder || ! -w $folder || $folder != /* || $folder == *$'\n'* ]]; then
+        kdialog --error 'Choose a writable local folder.'
+        return
+    fi
+    [[ $duration == "$LENGTH" && $folder == "$FOLDER" ]] && return
+    kdialog --yesno "Keep $duration seconds and save clips in $folder? Applying clears the current buffer." || return
+    printf '%s\n%s\n' "$duration" "$folder" > "$buffer.tmp.$$" && mv "$buffer.tmp.$$" "$buffer" || return
+    systemctl --user try-restart "$unit"
+}
+buffer="$HOME/.config/game-replay-buffer"
+while true; do
+    LENGTH=60
+    FOLDER="$HOME/Videos/Replays"
+    if [[ -f $buffer ]]; then
+        { read -r LENGTH; IFS= read -r FOLDER; } < "$buffer"
+    fi
+    if [[ $1 == buffer ]]; then buffer_settings; exit 0; fi
+    CODEC=av1 QUALITY=high TUNE=performance FPS=60
+    if [[ -f $config ]]; then
+        while IFS='=' read -r key value; do
+            case $key in
+                CODEC|QUALITY|TUNE|FPS) printf -v "$key" '%s' "$value" ;;
+            esac
+        done < "$config"
+    fi
+    if [[ $1 == settings ]]; then settings; exit 0; fi
+    state=$(systemctl --user is-active "$unit")
+    choice=$(kdialog --title 'Game Replay' --menu "Buffer $state · $LENGTH seconds · 1440p${FPS} · ${CODEC^^}" record "$(recording_label) (Alt+])" save 'Save replay (Alt+\)' screenshot 'Screenshot (Alt+[)' start 'Start buffer'  settings 'Encoder settings' buffer 'Buffer length and save location' open 'Open clips' stop 'Stop buffer') || exit
+    case $choice in
+        start|stop) systemctl --user "$choice" "$unit" ;;
+        record) "$0" record ;;
+        save|screenshot) "$0" "$choice" ;;
+        settings) settings ;;
+        buffer) buffer_settings ;;
+        open) xdg-open "$FOLDER" ;;
+    esac
+done
