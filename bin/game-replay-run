@@ -12,4 +12,7 @@ if [[ ${1:-} == record ]]; then
     printf '%s\n' "$file" > "$XDG_RUNTIME_DIR/game-record-path"
     output=(-c mp4 -o "$file")
 fi
-exec /usr/bin/flatpak run --command=gpu-screen-recorder com.dec05eba.gpu_screen_recorder -w "${MONITOR:-DP-1}" -f ${FPS} -fm vfr -a default_output -k ${CODEC} -encoder gpu -tune ${TUNE} -q ${QUALITY} "${output[@]}"
+helper="$HOME/.local/bin/game-replay-audio"
+args=$("$helper" args)
+mapfile -t audio <<< "$args"
+exec /usr/bin/flatpak run --instance-id-fd=3 3> >("$helper" levels "${1:-buffer}") --command=gpu-screen-recorder com.dec05eba.gpu_screen_recorder -w "${MONITOR:-DP-1}" -f ${FPS} -fm vfr "${audio[@]}" -k ${CODEC} -encoder gpu -tune ${TUNE} -q ${QUALITY} "${output[@]}"

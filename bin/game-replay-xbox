@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+import sys
 import selectors
 import time
 import fcntl
@@ -21,7 +22,7 @@ def recording():
     return subprocess.call(["systemctl", "--user", "is-active", "--quiet", "game-record.service"]) == 0
 
 def perform(action):
-    print("Xbox Share:", action, flush=True)
+    print("Xbox Share:" if len(sys.argv) == 1 else "Keyboard:", action, flush=True)
     config = Path.home() / ".config/game-replay-buffer"
     folder = Path.home() / "Videos/Replays"
     if action == "save" and config.exists():
@@ -31,7 +32,7 @@ def perform(action):
         folder = Path(pictures) / "Screenshots"
     before = recording() if action == "record" else False
     started = time.time_ns()
-    result = subprocess.run([launcher, action])
+    result = subprocess.run([launcher, "--capture", action])
     cue = "error"
     if action == "record":
         after = recording()
@@ -47,6 +48,10 @@ def perform(action):
     player = shutil.which("paplay") or shutil.which("pw-play")
     if player:
         subprocess.run([player, f"/usr/share/sounds/ocean/stereo/{sounds[cue]}.oga"])
+
+if len(sys.argv) == 2 and sys.argv[1] in ("save", "record", "screenshot"):
+    perform(sys.argv[1])
+    sys.exit(0)
 
 class Button:
     def __init__(self):

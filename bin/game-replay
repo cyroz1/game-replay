@@ -1,5 +1,10 @@
 #!/bin/bash
+case "${1:-}" in
+    save|record|screenshot) exec "$HOME/.local/bin/game-replay-xbox" "$1" ;;
+    --capture) shift ;;
+esac
 unit=game-replay.service
+if [[ $1 == audio ]]; then exec "$HOME/.local/bin/game-replay-audio"; fi
 if [[ $1 == screenshot ]]; then
     folder="$(xdg-user-dir PICTURES)/Screenshots"
     mkdir -p "$folder" || exit 1
@@ -77,11 +82,12 @@ while true; do
     fi
     if [[ $1 == settings ]]; then settings; exit 0; fi
     state=$(systemctl --user is-active "$unit")
-    choice=$(kdialog --title 'Game Replay' --menu "Buffer $state · $LENGTH seconds · 1440p${FPS} · ${CODEC^^}" record "$(recording_label) (Alt+])" save 'Save replay (Alt+\)' screenshot 'Screenshot (Alt+[)' start 'Start buffer'  settings 'Encoder settings' buffer 'Buffer length and save location' open 'Open clips' stop 'Stop buffer') || exit
+    choice=$(kdialog --title 'Game Replay' --menu "Buffer $state · $LENGTH seconds · 1440p${FPS} · ${CODEC^^}" record "$(recording_label) (Alt+])" save 'Save replay (Alt+\)' screenshot 'Screenshot (Alt+[)' start 'Start buffer'  audio 'Audio settings' settings 'Encoder settings' buffer 'Buffer length and save location' open 'Open clips' stop 'Stop buffer') || exit
     case $choice in
         start|stop) systemctl --user "$choice" "$unit" ;;
         record) "$0" record ;;
         save|screenshot) "$0" "$choice" ;;
+        audio) "$0" audio ;;
         settings) settings ;;
         buffer) buffer_settings ;;
         open) xdg-open "$FOLDER" ;;

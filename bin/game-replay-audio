@@ -1,0 +1,153 @@
+#!/usr/bin/python3
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+config = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "game-replay-audio.json"
+runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+defaults = dict(enabled=False, source="default_input", separate=False, desktop=100, mic=100)
+
+
+def load():
+    if config.exists():
+        return {**defaults, **json.loads(config.read_text())}
+    return defaults.copy()
+
+
+def arguments(settings):
+    desktop = "default_output"
+    if not settings["enabled"]:
+        return ["-a", desktop]
+    source = settings["source"]
+    mic = "default_input" if source == "default_input" else "device:" + source
+    if settings["separate"]:
+        return ["-a", desktop, "-a", mic]
+    return ["-a", desktop + "|" + mic]
+
+
+def levels(instances, settings):
+    data = subprocess.check_output(["pactl", "-f", "json", "list", "source-outputs"])
+    count = 0
+    for stream in json.loads(data):
+        props = stream["properties"]
+        if props.get("pipewire.access.portal.instance_id") not in instances:
+            continue
+        name = props.get("application.name", "")
+        if not name.startswith("gsr-"):
+            continue
+        channel = "desktop" if name == "gsr-default_output" else "mic"
+        gain = settings[channel]
+        if subprocess.call(["pactl", "set-source-output-volume", str(stream["index"]), f"{gain}%"]) == 0:
+            count += 1
+    return count
+
+
+def initialize(mode):
+    instance = os.read(0, 64).decode().strip()
+    if not instance.isdecimal():
+        return
+    settings = load()
+    for _ in range(50):
+        if levels({instance}, settings) >= 1 + int(settings["enabled"]):
+            return
+        time.sleep(.1)
+    print("Game Replay could not set all capture levels", file=sys.stderr)
+
+
+def dialog():
+    from PyQt6.QtWidgets import (QApplication, QDialog, QFormLayout, QComboBox,
+        QCheckBox, QSlider, QLabel, QHBoxLayout, QDialogButtonBox, QMessageBox)
+    from PyQt6.QtCore import Qt
+    app = QApplication([])
+    window = QDialog()
+    window.setWindowTitle("Game Replay · Audio settings")
+    form = QFormLayout(window)
+    current = load()
+    enabled = QCheckBox("Include microphone")
+    enabled.setChecked(current["enabled"])
+    form.addRow(enabled)
+    sources = QComboBox()
+    sources.addItem("System default", "default_input")
+    devices = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sources"]))
+    for device in devices:
+        if not device["name"].endswith(".monitor"):
+            sources.addItem(device["description"], device["name"])
+    if sources.findData(current["source"]) < 0:
+        sources.addItem("Disconnected · " + current["source"], current["source"])
+    sources.setCurrentIndex(sources.findData(current["source"]))
+    form.addRow("Microphone", sources)
+    layout = QComboBox()
+    layout.addItems(["Merged into one track", "Separate tracks · desktop first, mic second"])
+    layout.setCurrentIndex(int(current["separate"]))
+    form.addRow("Audio tracks", layout)
+
+    def slider(label, value):
+        row = QHBoxLayout()
+        control = QSlider(Qt.Orientation.Horizontal)
+        control.setRange(0, 150)
+        control.setValue(value)
+        number = QLabel(f"{value}%")
+        number.setMinimumWidth(52)
+        control.valueChanged.connect(lambda v: number.setText(f"{v}%"))
+        row.addWidget(control)
+        row.addWidget(number)
+        form.addRow(label, row)
+        return control
+
+    desktop = slider("Desktop", current["desktop"])
+    mic = slider("Microphone", current["mic"])
+    for widget in (sources, layout, mic):
+        widget.setEnabled(enabled.isChecked())
+        enabled.toggled.connect(widget.setEnabled)
+    form.addRow(QLabel("100% keeps the input level. Boosting above 100% can cause clipping."))
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+    buttons.rejected.connect(window.reject)
+    form.addRow(buttons)
+
+    def save():
+        new = dict(enabled=enabled.isChecked(), source=sources.currentData(),
+                   separate=bool(layout.currentIndex()), desktop=desktop.value(), mic=mic.value())
+        if new["enabled"] and sources.currentText().startswith("Disconnected"):
+            QMessageBox.warning(window, "Microphone unavailable", "Choose a connected microphone.")
+            return
+        changed = arguments(new) != arguments(current)
+        def active(unit):
+            return subprocess.call(["systemctl", "--user", "is-active", "--quiet", unit]) == 0
+        restart = changed and active("game-replay.service")
+        warnings = []
+        if restart:
+            warnings.append("Restarting the replay buffer clears unsaved footage.")
+        if changed and active("game-record.service"):
+            warnings.append("The new track layout and input apply to the next manual recording.")
+        if warnings and QMessageBox.question(window, "Apply audio settings?", "\n".join(warnings)) != QMessageBox.StandardButton.Yes:
+            return
+        tmp = config.with_suffix(f".tmp.{os.getpid()}")
+        tmp.write_text(json.dumps(new) + "\n")
+        tmp.replace(config)
+        instances = set()
+        for unit in ("game-replay.service", "game-record.service"):
+            pid = subprocess.check_output(["systemctl", "--user", "show", "-p", "MainPID", "--value", unit], text=True).strip()
+            if pid != "0":
+                for path in (runtime / ".flatpak").glob("*/pid"):
+                    if path.read_text().strip() == pid:
+                        instances.add(path.parent.name)
+        if instances:
+            levels(instances, new)
+        if restart and subprocess.call(["systemctl", "--user", "try-restart", "game-replay.service"]):
+            QMessageBox.warning(window, "Buffer restart failed", "Check the replay service and microphone.")
+        window.accept()
+
+    buttons.accepted.connect(save)
+    window.exec()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["args"]:
+        print(*arguments(load()), sep="\n")
+    elif sys.argv[1:2] == ["levels"]:
+        initialize(sys.argv[2])
+    else:
+        dialog()
