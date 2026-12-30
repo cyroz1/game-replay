@@ -1,64 +1,44 @@
 # Game Replay for KDE Plasma 6
 
-A tray menu and KDialog controls for GPU Screen Recorder on Wayland. The replay buffer starts at login. Manual recording runs a second hardware encoder while active.
+GPU Screen Recorder owns the overlay, tray, replay buffer, manual recording, audio and global hotkeys. This repository sets up login startup and migrates earlier Game Replay installations. After setup, use **Alt+Z** or the GPU Screen Recorder tray icon to change settings.
 
-## Install or upgrade
+## Install
 
-Requires GPU Screen Recorder (Flatpak com.dec05eba.gpu_screen_recorder), systemd user services, Plasma 6, KDialog, Spectacle, Python 3 with PyQt6, xdg-user-dirs and notify-send.
+Use your regular account in a Plasma 6 session with systemd user services. Install the GPU Screen Recorder Flatpak and open its native UI once. Save your monitor and capture settings, then close the overlay.
 
-For keyboard and Xbox sounds, install KDE Ocean sounds and either `paplay` or `pw-play`. The installer warns about missing audio dependencies and continues with gesture support.
+```sh
+flatpak install flathub com.dec05eba.gpu_screen_recorder
+flatpak run com.dec05eba.gpu_screen_recorder gsr-ui launch-show
+```
 
-The installer checks for PyQt6 and a running PulseAudio-compatible server with JSON-capable `pactl`. On Debian with PipeWire, use `python3-pyqt6`, `pipewire-pulse` and `pulseaudio-utils`.
+From the repository directory run `./install.sh` to launch the native UI in the background and enable it at login. By default the installer preserves native settings and shortcuts. In **Replay**, choose automatic startup at system startup if you want a running buffer at login. Launching the UI alone does not enable replay.
 
-Run `./install.sh DP-1` with your monitor connector from `kscreen-doctor -o`. This installs user services and launches desktop capture with desktop audio immediately. Defaults are AV1, 60 fps and 60 seconds in RAM. Choose encoder, duration and output folder in Game Replay. Existing settings in ~/.config/game-replay.conf and ~/.config/game-replay-buffer take precedence.
+### Optional native shortcuts
 
-| Shortcut | Action |
-| --- | --- |
-| Alt + ] | Toggle recording |
-| Alt + [ | Capture current monitor to Pictures/Screenshots |
-| Alt + backslash | Save replay |
-| Xbox Share tap | Screenshot |
-| Xbox Share hold (600 ms) | Save replay |
-| Xbox Share double tap (350 ms window) | Toggle recording |
+Run `./install.sh --hotkeys` to enable native keyboard and gamepad hotkeys and set the following bindings. This option requires Python 3 and native config version 3. Save any wanted replay first and stop native capture before applying options.
 
-Clips and recordings default to ~/Videos/Replays. Applying buffer changes clears unsaved footage. Stop a manual recording before changing its output folder.
+| Action | Keyboard | Xbox controller |
+| --- | --- | --- |
+| Save replay | Alt + backslash | Hold Share |
+| Screenshot | Alt + [ | Tap Share |
+| Toggle recording | Alt + ] | Guide + D-pad Left |
 
-## Audio settings
+Change these in the native hotkey settings. The native controller bindings support presses and holds. Double-tapping Share can take two screenshots. The previous custom sound cues and input listener have been retired. Use GPU Screen Recorder's notification settings for feedback.
 
-Open **Audio settings** from the tray or main menu. Desktop audio defaults to 100% and the microphone starts off. Check **Include microphone**, then choose the system default or a specific input.
+## Upgrade from Game Replay
 
-- **Merged** combines desktop and mic into one track for playback.
-- **Separate** puts desktop on track 1 and mic on track 2. Most players play one track at a time. Use an editor to mix both.
-- **Desktop** and **Microphone** adjust capture independently from 0% to 150%. Click **Save** to apply levels to running capture streams. 100% preserves the input level. Boosting can cause clipping. Other applications keep their own levels.
+Save unsaved footage and stop manual recording first. The installer prints a backup directory under `~/.local/state/` containing the old scripts, units, launchers and available settings. It removes the old tray, capture services, KDE shortcuts and Xbox helper. Existing clips stay in place. When the old buffer is active the installer checks for a running native replay before stopping the old one.
 
-Changing inputs or track layout prompts before restarting the active buffer and clearing unsaved footage. An active manual recording keeps its layout and input until the next recording. Settings persist in `~/.config/game-replay-audio.json` by default.
+To transfer the old capture preferences and apply the shortcuts above, run:
 
-Upgrades restart the tray and controller listener. To load the new audio controls in an existing buffer, save any footage you want and stop and start the buffer once.
+```sh
+./install.sh --import-legacy --hotkeys
+```
 
-## Keyboard and Xbox feedback
+The flags work independently. Import reads `~/.config/game-replay.conf`, `~/.config/game-replay-buffer` and optionally `~/.config/game-replay-audio.json`. It sets the codec, quality, frame rate, replay duration, save folder and audio tracks for the applicable modes. Importing a previously enabled microphone enables mic capture. Replay uses RAM, starts at login and stays active during manual recording. Choose your monitor in the native UI. Check capture levels in KDE's audio mixer while recording.
 
-Keyboard shortcuts and Share gestures use the same sounds. Keyboard feedback works even when the controller service is disabled.
+## Audio and verification
 
-The installer enables `game-replay-xbox.service` at login and restarts it immediately so upgrades take effect. Disable any other Share helper to avoid duplicate actions.
+In **Alt+Z**, check both **Replay** and **Record**. Put desktop and microphone on the same audio track to hear both together, or add a second track for independent editing. Most players play one track at a time. Adjust the recorder's input streams in the audio mixer to change the balance.
 
-Release Share and wait 350 ms for a screenshot. A second press within that window toggles recording and cancels the screenshot. Holding Share for 600 ms saves one replay, even if you keep holding it.
-
-| Result | KDE Ocean sound |
-| --- | --- |
-| Screenshot created | `completion-success` |
-| Replay created | `outcome-success` |
-| Recording started | `device-added` |
-| Recording stopped | `device-removed` |
-| No new file detected within five seconds or recording state unchanged | `dialog-error` |
-
-Game Replay reads sound files from `/usr/share/sounds/ocean/stereo/` and plays them on the default audio output.
-
-## Xbox troubleshooting
-
-The listener checks for newly connected controllers every three seconds.
-
-Tested over Bluetooth with an Xbox Wireless Controller. The listener requires read access to a Microsoft Xbox input device (vendor ID `045e`) that sends Linux `KEY_RECORD` (167). Other drivers or third-party controllers may report a different button code.
-
-Run `journalctl --user -fu game-replay-xbox.service` to check for “Listening on” when connected and “Xbox Share:” when pressed. If a press registers without a clip, check `systemctl --user status game-replay.service`.
-
-To disable controller support, run `systemctl --user disable --now game-replay-xbox.service`. Keyboard shortcuts continue to work.
+Check capture state with `flatpak run --command=gsr-ui-cli com.dec05eba.gpu_screen_recorder recording-status`. Expect `replay` while buffering and `replay record` while both run. If Share does nothing, check controller access in the Flatpak and try binding Share directly in the native overlay. To restore prior settings, close GPU Screen Recorder and copy the backed-up `config_ui` to `~/.var/app/com.dec05eba.gpu_screen_recorder/config/gpu-screen-recorder/`.

@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Toggle recording
-NoDisplay=true
-Exec=@HOME@/.local/bin/game-replay record
-X-KDE-Shortcuts=Alt+]
